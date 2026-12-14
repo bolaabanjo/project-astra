@@ -1,0 +1,117 @@
+{
+  "fps": 30,
+  "clips": {
+    "picking_up": {
+      "file": "Picking Up.fbx",
+      "frames": 288,
+      "seconds": 9.6,
+      "loop": false,
+      "root_speed_mps": 0.0
+    },
+    "sitting_idle_1": {
+      "file": "Sitting Idle (1).fbx",
+      "frames": 309,
+      "seconds": 10.3,
+      "loop": true,
+      "root_speed_mps": 0.0
+    },
+    "sitting_idle_2": {
+      "file": "Sitting Idle (2).fbx",
+      "frames": 327,
+      "seconds": 10.9,
+      "loop": true,
+      "root_speed_mps": 0.0
+    },
+    "sitting_idle": {
+      "file": "Sitting Idle.fbx",
+      "frames": 130,
+      "seconds": 4.33,
+      "loop": true,
+      "root_speed_mps": 0.0
+    },
+    "sleeping_idle_1": {
+      "file": "Sleeping Idle (1).fbx",
+      "frames": 207,
+      "seconds": 6.9,
+      "loop": true,
+      "root_speed_mps": 0.0
+    },
+    "sleeping_idle": {
+      "file": "Sleeping Idle.fbx",
+      "frames": 529,
+      "seconds": 17.63,
+      "loop": true,
+      "root_speed_mps": 0.0
+    },
+    "standing_idle": {
+      "file": "Standing Idle.fbx",
+      "frames": 181,
+      "seconds": 6.03,
+      "loop": true,
+      "root_speed_mps": 0.0
+    },
+    "start_walking": {
+      "file": "Start Walking.fbx",
+      "frames": 89,
+      "seconds": 2.97,
+      "loop": false,
+      "root_speed_mps": 0.619
+    },
+    "stop_walking": {
+      "file": "Stop Walking.fbx",
+      "frames": 91,
+      "seconds": 3.03,
+      "loop": false,
+      "root_speed_mps": 0.366
+    },
+    "strut_walking": {
+      "file": "Strut Walking.fbx",
+      "frames": 44,
+      "seconds": 1.47,
+      "loop": true,
+      "root_speed_mps": 0.885
+    },
+    "talking_1": {
+      "file": "Talking (1).fbx",
+      "frames": 179,
+      "seconds": 5.97,
+      "loop": true,
+      "root_speed_mps": 0.0
+    },
+    "talking_2": {
+      "file": "Talking (2).fbx",
+      "frames": 114,
+      "seconds": 3.8,
+      "loop": true,
+      "root_speed_mps": 0.0
+    },
+    "talking": {
+      "file": "Talking.fbx",
+      "frames": 119,
+      "seconds": 3.97,
+      "loop": true,
+      "root_speed_mps": 0.0
+    },
+    "walking_1": {
+      "file": "Walking (1).fbx",
+      "frames": 32,
+      "seconds": 1.07,
+      "loop": true,
+      "root_speed_mps": 1.524
+    },
+    "walking": {
+      "file": "Walking.fbx",
+      "frames": 32,
+      "seconds": 1.07,
+      "loop": true,
+      "root_speed_mps": 1.63
+    },
+    "body_block": {
+      "file": "character_1.fbx",
+      "frames": 104,
+      "seconds": 3.47,
+      "loop": true,
+      "root_speed_mps": 0.0
+    }
+  }
+}

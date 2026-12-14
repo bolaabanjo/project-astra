@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>The valley — browser test</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif}
+#hud{position:fixed;top:12px;left:12px;background:#000a;color:#fff;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.6;min-width:230px}
+#hud button{font:inherit;margin:4px 4px 0 0;padding:5px 9px;border-radius:6px;border:0;cursor:pointer}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;background:#111;transition:opacity .6s}
+</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.180.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.180.0/examples/jsm/"}}</script>
+</head><body>
+<div id="load">Loading the valley…</div>
+<div id="hud"><b>The valley</b> — browser test<br><span id="stats"></span><br>
+<button id="daynight">🌙 Night</button><button id="life">■ Pause life</button><button id="follow">🎥 Follow a character</button></div>
+<script>addEventListener("error",e=>{document.getElementById("load").textContent="Error: "+e.message});addEventListener("unhandledrejection",e=>{document.getElementById("load").textContent="Error: "+(e.reason&&e.reason.message||e.reason)});</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
+import {Water} from 'three/addons/objects/Water.js';
+
+const loadEl=document.getElementById('load'),statsEl=document.getElementById('stats');
+const say=t=>loadEl.textContent=t;
+const r=new THREE.WebGLRenderer({antialias:true});
+r.setSize(innerWidth,innerHeight);r.setPixelRatio(Math.min(devicePixelRatio,1.25));
+r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.0;
+r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.appendChild(r.domElement);
+const scene=new THREE.Scene();
+// Blender camera (0.5,-25.5,2.3) -> three (x, z, -y)
+const cam=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,0.5,2500);cam.position.set(0.5,2.3,25.5);
+const ctl=new OrbitControls(cam,r.domElement);ctl.target.set(0,1.3,12.6);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI*0.495;ctl.maxDistance=320;
+
+const sun=new THREE.DirectionalLight(0xfff2e0,3.0);sun.position.set(-20,30,10);sun.castShadow=true;
+sun.shadow.mapSize.set(4096,4096);Object.assign(sun.shadow.camera,{left:-35,right:35,top:35,bottom:-35,near:1,far:120});sun.shadow.bias=-0.0004;
+scene.add(sun,sun.target);
+
+// ---- sky (real HDR photos from Poly Haven) ----
+say('Loading sky…');
+const pm=new THREE.PMREMGenerator(r);const hdr=new RGBELoader();
+const sky={};
+for(const k of ['day','night']){const t=await hdr.loadAsync(`valley/sky_${k}.hdr`);t.mapping=THREE.EquirectangularReflectionMapping;sky[k]={bg:t,env:pm.fromEquirectangular(t).texture}}
+let night=false;
+function setSky(){const s=night?sky.night:sky.day;scene.background=s.bg;scene.environment=s.env;for(const g of window.__glow||[])g.emissiveIntensity=night?0.01:0.22;scene.fog=night?new THREE.Fog(0x0b0e16,80,900):new THREE.Fog(0xbfcad3,250,1800);if(window.__water){const u=window.__water.material.uniforms;u.waterColor.value.set(night?0x04121c:0x1d5566);u.sunColor.value.set(night?0x334466:0xffffff)}
+  scene.backgroundIntensity=night?0.35:1;scene.environmentIntensity=night?0.25:1;sun.intensity=night?0.12:3.0;sun.color.set(night?0x9fb4ff:0xfff2e0);
+  r.toneMappingExposure=night?0.8:1.0;document.getElementById('daynight').textContent=night?'☀️ Day':'🌙 Night'}
+setSky();
+document.getElementById('daynight').onclick=()=>{night=!night;setSky()};
+
+// ---- terrain with three ground textures blended like in Blender ----
+say('Loading terrain…');
+const meta=await (await fetch('valley/instances.json')).json();
+const L=new GLTFLoader();L.setMeshoptDecoder(MeshoptDecoder);
+const TL=new THREE.TextureLoader();
+function tex(p,srgb){const t=TL.load('valley/'+p);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t}
+const G=meta.ground;
+const uni={
+  gC:{value:tex(G.grass.color,1)},rC:{value:tex(G.rock.color,1)},vC:{value:tex(G.river.color,1)},
+  gR:{value:tex(G.grass.rough)},rR:{value:tex(G.rock.rough)},vR:{value:tex(G.river.rough)},
+  tiles:{value:new THREE.Vector3(G.grass.tiles_per_60m,G.rock.tiles_per_60m,G.river.tiles_per_60m)}};
+const terrainMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0});
+terrainMat.onBeforeCompile=sh=>{
+  Object.assign(sh.uniforms,uni);
+  sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWPos;')
+    .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvWPos=(modelMatrix*vec4(transformed,1.0)).xyz;');
+  sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
+    varying vec3 vWPos;uniform sampler2D gC,rC,vC,gR,rR,vR;uniform vec3 tiles;
+    vec2 tuv(float t){return vWPos.xz/60.0*t;}
+    vec4 at(sampler2D s,float t){vec2 u=tuv(t);vec2 u2=mat2(0.8,-0.6,0.6,0.8)*u*0.31+vec2(0.37,0.71);
+      float k=smoothstep(0.35,0.65,texture2D(s,vWPos.xz/97.0).g);return mix(texture2D(s,u),texture2D(s,u2),0.35+0.3*k);}`)
+    .replace('#include <color_fragment>','')
+    .replace('#include <map_fragment>',`
+      float wS=vColor.g, wR=vColor.r;
+      vec3 c=mix(at(gC,tiles.x).rgb,at(rC,tiles.y).rgb,wS);
+      c=mix(c,at(vC,tiles.z).rgb,wR);
+      c*=0.88+0.24*texture2D(gC,vWPos.xz/310.0).g;
+      diffuseColor.rgb*=c;`)
+    .replace('#include <roughnessmap_fragment>',`
+      float rr=mix(texture2D(gR,tuv(tiles.x)).g,texture2D(rR,tuv(tiles.y)).g,wS);
+      float roughnessFactor=mix(rr,texture2D(vR,tuv(tiles.z)).g,wR);`);
+};
+const tg=await L.loadAsync('valley/terrain.glb');
+let terrain=null;
+tg.scene.traverse(o=>{if(o.isMesh&&o.geometry.attributes.color){terrain=o}});
+terrain.material=terrainMat;terrain.receiveShadow=true;
+scene.add(tg.scene);tg.scene.updateMatrixWorld(true);
+// beyond the patch: plain ground fading into fog-like distance
+// the land continues ~800 m out into valley walls (same ground textures), fading into haze
+// the sea
+const water=new Water(new THREE.PlaneGeometry(6000,6000),{textureWidth:512,textureHeight:512,
+  waterNormals:new THREE.TextureLoader().load('valley/waternormals.jpg',t=>{t.wrapS=t.wrapT=THREE.RepeatWrapping}),
+  sunDirection:sun.position.clone().normalize(),sunColor:0xffffff,waterColor:0x1d5566,distortionScale:2.2,fog:true});
+water.rotation.x=-Math.PI/2;water.position.y=meta.sea_level??-1.35;scene.add(water);window.__water=water;setSky();
+const small=new THREE.Group();scene.add(small);   // grass/flowers/bushes: skipped in the water's reflection to save work
+const wb=water.onBeforeRender;water.onBeforeRender=(...a)=>{small.visible=false;wb.apply(water,a);small.visible=true};
+
+// ---- props: one slimmed copy each, drawn thousands of times (instancing) ----
+function upNormals(g){const nA=g.attributes.normal,cnt=g.attributes.position.count,arr=new Float32Array(cnt*3),v=new THREE.Vector3(),nn=new THREE.Vector3();
+  for(let k=0;k<cnt;k++){v.set(0,1,0);if(nA){nn.fromBufferAttribute(nA,k);v.lerp(nn.y<0?nn.negate():nn,0.25)}v.normalize();arr.set([v.x,v.y,v.z],k*3)}
+  return new THREE.BufferAttribute(arr,3)}
+const names=Object.keys(meta.props);let n=0;const chunks=[];const solids=[];window.__chunks=chunks;
+const tmp=new THREE.Matrix4(),inst=new THREE.Matrix4();
+await Promise.all(names.map(async name=>{
+  const P=meta.props[name];if(!P.matrices.length){n++;return}const g=await L.loadAsync('valley/'+P.file);g.scene.updateMatrixWorld(true);
+  const gf=P.far?await L.loadAsync('valley/'+P.far):null;const farMeshes=[];gf&&(gf.scene.updateMatrixWorld(true),gf.scene.traverse(o=>o.isMesh&&farMeshes.push(o)));let mi=0;
+  const big=/tree|quiver|boulder|trunk/.test(name);
+  const meshes=[];g.scene.traverse(o=>o.isMesh&&meshes.push(o));
+  for(const o of meshes){const fo=farMeshes.find(f=>f.material.name===o.material.name);
+    const m=o.material;if(m.transparent||m.alphaTest>0||(m.map&&/leaves|flower|grass|rooibos/.test(m.name+name))){m.alphaTest=0.5;m.alphaToCoverage=true;m.transparent=false;m.depthWrite=true;m.side=THREE.DoubleSide}
+    if(/grass|flower|rooibos/.test(name)){
+      // foliage: matte, and lit mostly from above (each blade's own normal makes it dark & speckled)
+      m.roughness=1;m.metalness=0;m.alphaToCoverage=true;m.envMapIntensity=0.8;m.normalMap=null;m.normalScale&&m.normalScale.set(0,0);m.needsUpdate=true;
+      o.geometry.setAttribute('normal',upNormals(o.geometry));
+      if(/leaves/.test(m.name)&&/rooibos/.test(name)){
+        // Blender brightens these leaves 1.5x and lets 60% of light through them; glTF keeps neither, so redo both here
+        m.color.setScalar(1.5);m.emissive.set(0xffffff);m.emissiveMap=m.map;m.emissiveIntensity=night?0.01:0.22;(window.__glow||=[]).push(m);m.needsUpdate=true}
+    }
+    // split each prop into 20 m squares, so off-screen squares are skipped and far plants can be hidden
+    const cells=new Map();
+    P.matrices.forEach(a=>{inst.fromArray(a);const k=Math.floor(inst.elements[12]/20)+','+Math.floor(inst.elements[14]/20);
+      if(!cells.has(k))cells.set(k,[]);cells.get(k).push(new THREE.Matrix4().multiplyMatrices(inst,o.matrixWorld))});
+    const foliage=/grass|flower|rooibos/.test(name);
+    if(fo){fo.material=m;fo.geometry.setAttribute('normal',upNormals(fo.geometry))}
+    for(const list of cells.values()){
+      const make=geo=>{const im=new THREE.InstancedMesh(geo,m,list.length);list.forEach((mm,i)=>im.setMatrixAt(i,mm));
+        im.castShadow=big;im.receiveShadow=true;im.computeBoundingSphere();return im};
+      const im=make(o.geometry);
+      if(foliage){const far=fo?make(fo.geometry):null;
+        chunks.push({near:im,far,c:im.boundingSphere.center.clone(),r:/flower/.test(name)?90:140});small.add(im);far&&small.add(far)}
+      else scene.add(im)}
+    if(big&&o===meshes[0]){if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();const bb=o.geometry.boundingBox,v=new THREE.Vector3(),sc=new THREE.Vector3();
+      const rr=/tree|quiver/.test(name)?0.45:Math.max(bb.max.x-bb.min.x,bb.max.z-bb.min.z)*0.42;
+      P.matrices.forEach(a=>{inst.fromArray(a);sc.setFromMatrixScale(inst.clone().multiply(o.matrixWorld));v.setFromMatrixPosition(inst);
+        solids.push({x:v.x,z:v.z,r:/trunk/.test(name)?0:rr*Math.max(sc.x,sc.z)})})}}
+  say(`Loading plants & rocks… ${++n}/${names.length}`);
+}));
+
+// ---- characters ----
+const cmeta=await (await fetch('characters/animations.json')).json();
+const clipNames=Object.keys(cmeta.clips);
+const ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0);
+function groundY(x,z){ray.set(new THREE.Vector3(x,50,z),down);const h=ray.intersectObject(terrain,false)[0];return h?h.point.y:0}
+// Blender spots (x,y) -> three (x, -y)
+const spots=[[-5,12],[-2.5,13],[0,12.2],[2.5,13.3],[5,12.4]];
+const chars=[];
+for(let i=1;i<=5;i++){
+  say(`Loading characters… ${i}/5`);
+  const g=await L.loadAsync(`characters/character_${i}.glb`);const root=g.scene;
+  root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false;const m=o.material;if(m.transparent){m.alphaTest=0.4;m.transparent=false;m.depthWrite=true;m.side=THREE.DoubleSide}}});
+  const [x,z]=spots[i-1];root.position.set(x,groundY(x,z),z);root.rotation.y=(i-3)*-0.2;scene.add(root);
+  const mixer=new THREE.AnimationMixer(root),actions={};
+  for(const c of g.animations){const a=mixer.clipAction(c);if(!(cmeta.clips[c.name]||{loop:true}).loop){a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true}actions[c.name]=a}
+  const ch={root,mixer,actions,cur:null,curName:'',speed:0,heading:root.rotation.y,home:root.position.clone(),next:0};
+  mixer.addEventListener('finished',e=>{if(e.action===ch.cur)play(ch,pick(/^standing_idle/))});
+  chars.push(ch);play(ch,'standing_idle');
+}
+function pick(re){const o=clipNames.filter(n=>re.test(n));return o[Math.floor(Math.random()*o.length)]}
+function play(ch,name){const a=ch.actions[name];if(!a||a===ch.cur)return;a.reset().fadeIn(0.35).play();if(ch.cur)ch.cur.fadeOut(0.35);ch.cur=a;ch.curName=name;ch.speed=cmeta.clips[name]?.root_speed_mps||0}
+const BEH=[[/^standing_idle/,3],[/^talking/,3],[/^(walking|strut_walking)/,4],[/^sitting_idle/,2],[/^picking_up/,1],[/^sleeping_idle/,1]];
+let life=true;document.getElementById('life').onclick=e=>{life=!life;e.target.textContent=life?'■ Pause life':'▶ Resume life'};
+function lifeStep(ch,t){if(t<ch.next)return;let tot=BEH.reduce((s,b)=>s+b[1],0),x=Math.random()*tot,re=BEH[0][0];
+  for(const [rx,w] of BEH){if((x-=w)<0){re=rx;break}}const name=pick(re);play(ch,name);if(/walk/.test(name))ch.heading=Math.random()*6.283;ch.next=t+4+Math.random()*7}
+let followI=-1;document.getElementById('follow').onclick=()=>{followI=(followI+1)%6;if(followI===5)followI=-1;
+  document.getElementById('follow').textContent=followI<0?'🎥 Follow a character':`🎥 Following ${followI+1} (click: next)`};
+
+loadEl.style.opacity=0;setTimeout(()=>loadEl.remove(),700);
+const clock=new THREE.Clock();let frames=0,fpsT=0,fps=0;
+(function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),0.05),t=clock.elapsedTime;
+  for(const ch of chars){
+    if(life)lifeStep(ch,t);ch.mixer.update(dt);
+    if(ch.speed>0){const off=ch.root.position.clone().sub(ch.home);off.y=0;
+      if(off.length()>6){const back=Math.atan2(-off.x,-off.z);ch.heading+=Math.sign(Math.sin(back-ch.heading))*dt*1.4}
+      const ahead={x:ch.root.position.x+Math.sin(ch.heading)*1.2,z:ch.root.position.z+Math.cos(ch.heading)*1.2};
+      for(const o of [...solids,...chars.filter(c=>c!==ch).map(c=>({x:c.root.position.x,z:c.root.position.z,r:0.5}))]){
+        const dx=ahead.x-o.x,dz=ahead.z-o.z;if(dx*dx+dz*dz<(o.r+0.6)**2){const away=Math.atan2(dx,dz);ch.heading+=Math.sign(Math.sin(away-ch.heading)||1)*dt*3}}
+      ch.root.rotation.y=ch.heading;ch.root.position.x+=Math.sin(ch.heading)*ch.speed*dt;ch.root.position.z+=Math.cos(ch.heading)*ch.speed*dt}
+    // personal space: push apart from other characters and out of rocks/tree trunks
+    const P_=ch.root.position;
+    for(const o of chars)if(o!==ch){const dx=P_.x-o.root.position.x,dz=P_.z-o.root.position.z,d=Math.hypot(dx,dz)||0.01;if(d<0.9){P_.x+=dx/d*(0.9-d)*0.5;P_.z+=dz/d*(0.9-d)*0.5}}
+    for(const o of solids){const dx=P_.x-o.x,dz=P_.z-o.z,d=Math.hypot(dx,dz)||0.01,min=o.r+0.35;if(d<min){P_.x+=dx/d*(min-d);P_.z+=dz/d*(min-d)}}
+    ch.root.position.y=groundY(ch.root.position.x,ch.root.position.z);
+  }
+  if(followI>=0){const p=chars[followI].root.position;ctl.target.lerp(new THREE.Vector3(p.x,p.y+1.1,p.z),0.08)}
+  water.material.uniforms.time.value+=dt*0.6;for(const c of window.__chunks){const d=c.c.distanceTo(cam.position),near=d<38||!c.far;c.near.visible=near&&d<c.r;if(c.far)c.far.visible=!near&&d<c.r}ctl.update();r.render(scene,cam);
+  frames++;fpsT+=dt;if(fpsT>0.5){fps=Math.round(frames/fpsT);frames=0;fpsT=0}
+  statsEl.textContent=`${fps} fps · ${(r.info.render.triangles/1e6).toFixed(2)}M triangles drawn`;
+})();
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();r.setSize(innerWidth,innerHeight)});
+</script></body></html>

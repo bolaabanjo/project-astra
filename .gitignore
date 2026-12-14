@@ -1,0 +1,7 @@
+# Big source files: backed up separately, not in git history
+blender/*.blend
+blender/*.blend1
+assets/characters/
+assets/web_test/
+*.tmp.glb
+.DS_Store

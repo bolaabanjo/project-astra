@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Characters — animation test</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#a9c2dc;font-family:system-ui,sans-serif}
+#ui{position:fixed;top:12px;left:12px;width:270px;max-height:calc(100% - 24px);overflow:auto;background:#000a;color:#fff;border-radius:10px;padding:12px;font-size:13px}
+#ui h3{margin:4px 0 8px;font-size:14px}
+#ui select,#ui button{font:inherit}
+#clips{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
+#clips button{background:#ffffff1a;color:#fff;border:1px solid #ffffff33;border-radius:6px;padding:3px 7px;cursor:pointer}
+#clips button.on{background:#f0a020;color:#000;border-color:#f0a020}
+.row{display:flex;gap:6px;align-items:center;margin:6px 0}
+#life{width:100%;padding:8px;border:0;border-radius:7px;background:#3c9;color:#000;font-weight:600;cursor:pointer;margin-top:6px}
+#life.on{background:#e55}
+#status{opacity:.8;margin-top:8px;line-height:1.5}
+</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.180.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.180.0/examples/jsm/"}}</script>
+</head><body>
+<div id="ui">
+  <h3>Character animation test</h3>
+  <div class="row">Character <select id="who"><option value="all">All five</option></select></div>
+  <div class="row"><label><input type="checkbox" id="walkfwd" checked> walks actually move</label></div>
+  <div id="clips"></div>
+  <button id="life">▶ Life mode (each acts on its own)</button>
+  <div id="status">loading…</div>
+</div>
+<script>addEventListener("error",e=>{const s=document.getElementById("status");if(s)s.textContent="Error: "+e.message});addEventListener("unhandledrejection",e=>{const s=document.getElementById("status");if(s)s.textContent="Error: "+(e.reason&&e.reason.message||e.reason)});</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+
+const FADE=0.35;
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+r.setSize(innerWidth,innerHeight);r.setPixelRatio(Math.min(devicePixelRatio,2));r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.appendChild(r.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xa9c2dc);scene.fog=new THREE.Fog(0xa9c2dc,25,70);
+scene.environment=new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(),0.04).texture;scene.environmentIntensity=0.5;
+const cam=new THREE.PerspectiveCamera(38,innerWidth/innerHeight,0.1,300);cam.position.set(0,2.2,10.5);
+const ctl=new OrbitControls(cam,r.domElement);ctl.target.set(0,1,0);ctl.enableDamping=true;
+scene.add(new THREE.HemisphereLight(0xdde8ff,0x806a48,1.2));
+const sun=new THREE.DirectionalLight(0xfff0dc,2.4);sun.position.set(5,9,6);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-14,right:14,top:14,bottom:-14});scene.add(sun);
+const ground=new THREE.Mesh(new THREE.CircleGeometry(60,64),new THREE.MeshStandardMaterial({color:0xb79d70,roughness:1}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+
+const meta=await (await fetch('animations.json')).json();
+const clipNames=Object.keys(meta.clips).sort();
+const L=new GLTFLoader();L.setMeshoptDecoder(MeshoptDecoder);
+const chars=[];
+const who=document.getElementById('who'),status=document.getElementById('status');
+
+for(let i=1;i<=5;i++){
+  const g=await L.loadAsync(`character_${i}.glb`);
+  const root=g.scene;root.position.set((i-3)*2.2,0,0);
+  root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false;
+    const m=o.material;if(m.transparent||m.alphaMap||(m.map&&m.map.format===THREE.RGBAFormat&&/hair|lash/i.test(m.name))){m.alphaTest=0.4;m.transparent=false;m.depthWrite=true;m.side=THREE.DoubleSide}}});
+  scene.add(root);
+  const mixer=new THREE.AnimationMixer(root);const actions={};
+  for(const c of g.animations){const a=mixer.clipAction(c);const info=meta.clips[c.name]||{loop:true};
+    if(!info.loop){a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true}actions[c.name]=a}
+  const ch={i,root,mixer,actions,cur:null,speed:0,heading:0,home:root.position.clone(),next:0};
+  mixer.addEventListener('finished',e=>{if(e.action===ch.cur&&!meta.clips[ch.curName]?.loop)play(ch,pick(/^standing_idle/))});
+  chars.push(ch);
+  const o=document.createElement('option');o.value=i;o.textContent='Character '+i;who.appendChild(o);
+  status.textContent=`loaded ${i}/5`;
+}
+
+function play(ch,name){
+  const next=ch.actions[name];if(!next||ch.cur===next)return;
+  next.reset().setEffectiveWeight(1).fadeIn(FADE).play();
+  if(ch.cur)ch.cur.fadeOut(FADE);
+  ch.cur=next;ch.curName=name;
+  ch.speed=document.getElementById('walkfwd').checked?(meta.clips[name]?.root_speed_mps||0):0;
+  if(name==='start_walking'||name==='stop_walking')ch.speed*=0.8;
+  refreshButtons();
+}
+function pick(re){const opts=clipNames.filter(n=>re.test(n));return opts[Math.floor(Math.random()*opts.length)]}
+function targets(){return who.value==='all'?chars:[chars[who.value-1]]}
+
+const clipsDiv=document.getElementById('clips');
+for(const n of clipNames){const b=document.createElement('button');b.textContent=n.replace(/_/g,' ');b.dataset.n=n;
+  b.onclick=()=>{life=false;lifeBtn.classList.remove('on');for(const ch of targets())play(ch,n)};clipsDiv.appendChild(b)}
+function refreshButtons(){const t=targets()[0];for(const b of clipsDiv.children)b.classList.toggle('on',t&&t.curName===b.dataset.n)}
+who.onchange=refreshButtons;
+for(const ch of chars)play(ch,'standing_idle');
+
+// Life mode: each character picks its own behaviour and variant, on its own clock
+let life=false;const lifeBtn=document.getElementById('life');
+lifeBtn.onclick=()=>{life=!life;lifeBtn.classList.toggle('on',life);lifeBtn.textContent=life?'■ Stop life mode':'▶ Life mode (each acts on its own)';
+  for(const ch of chars)ch.next=0};
+const BEHAVIOURS=[[/^standing_idle/,3],[/^talking/,3],[/^(walking|strut_walking)/,3],[/^sitting_idle/,2],[/^picking_up/,1],[/^sleeping_idle/,1]];
+function lifeStep(ch,t){
+  if(t<ch.next)return;
+  let total=BEHAVIOURS.reduce((s,b)=>s+b[1],0),x=Math.random()*total,re=BEHAVIOURS[0][0];
+  for(const [rx,w] of BEHAVIOURS){if((x-=w)<0){re=rx;break}}
+  const n=pick(re);if(n)play(ch,n);
+  if(/walk/.test(n))ch.heading=Math.random()*Math.PI*2;
+  ch.next=t+3+Math.random()*6;
+}
+
+const clock=new THREE.Clock();
+(function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),0.05),t=clock.elapsedTime;
+  for(const ch of chars){
+    if(life)lifeStep(ch,t);
+    ch.mixer.update(dt);
+    if(ch.speed>0){
+      // keep walkers inside a circle around their home spot
+      const off=ch.root.position.clone().sub(ch.home);if(off.length()>4){const back=Math.atan2(-off.x,-off.z);ch.heading+=Math.sign(Math.sin(back-ch.heading))*dt*1.5}
+      else ch.heading+=dt*0.25;
+      ch.root.rotation.y=ch.heading;
+      ch.root.position.x+=Math.sin(ch.heading)*ch.speed*dt;ch.root.position.z+=Math.cos(ch.heading)*ch.speed*dt;
+    }
+  }
+  ctl.update();r.render(scene,cam);
+  status.innerHTML=`${chars.length} characters · ${clipNames.length} animations each<br>${r.info.render.triangles.toLocaleString()} triangles · blend ${FADE}s`;
+})();
+window.__ready=true;
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();r.setSize(innerWidth,innerHeight)});
+</script></body></html>
