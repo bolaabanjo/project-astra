@@ -5,3 +5,4 @@ assets/characters/
 assets/web_test/
 *.tmp.glb
 .DS_Store
+sim/runs/

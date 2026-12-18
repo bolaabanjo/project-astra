@@ -431,6 +431,27 @@ for gy in range(int(-95 / STEP), int(95 / STEP)):
         report[name]["copies"] += 1; g += 1
 print("grass tufts", g)
 
+# ---------- map for the simulation (same island function, 2 m grid, three.js axes: x east, z south) ----------
+GRID = 2.0; R = 100
+hm = {"step": GRID, "min": -R, "n": int(2 * R / GRID) + 1, "sea_level": SEA, "height": [], "zone": []}
+for zi in range(hm["n"]):
+    for xi in range(hm["n"]):
+        x = -R + xi * GRID; z = -R + zi * GRID; y = -z          # three z = -blender y
+        h, m, edge = island(x, y)
+        if h < SEA:
+            zone = "sea"
+        elif abs(y - river_y(x)) < 2.2 and m > 0.9:
+            zone = "riverbed"
+        elif h < SEA + 1.6 and math.hypot(x, y) > edge - 30:   # same rule as the sand colouring
+            zone = "beach"
+        elif h > 3.2:
+            zone = "rocky"
+        else:
+            zone = "grass"
+        hm["height"].append(round(h, 2)); hm["zone"].append({"sea": "s", "beach": "b", "riverbed": "v", "rocky": "k", "grass": "g"}[zone])
+with open(os.path.join(OUT, "island_map.json"), "w") as fh:
+    json.dump(hm, fh)
+
 with open(os.path.join(OUT, "instances.json"), "w") as fh:
     json.dump({"sea_level": SEA, "ground": ground, "props": {k: dict({"file": f"props/{k}.glb", "matrices": v}, **({"far": f"props/{k}_far.glb"} if "far_tris" in report[k] else {})) for k, v in instances.items()},
                "report": report}, fh)
