@@ -1,4 +1,4 @@
-# Project Astra — Design Document
+# Project Atlas — Design Document
 
 *Last updated 2026-12-18.*
 
