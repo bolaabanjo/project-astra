@@ -1,6 +1,6 @@
-# [Name TBD] — Design Document
+# Project Astra — Design Document
 
-*Working title. Bola will pick the name. Private project. Last updated 2026-12-13.*
+*Last updated 2026-12-18.*
 
 ## 1. The idea
 
